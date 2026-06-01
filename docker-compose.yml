@@ -1,0 +1,56 @@
+version: "3.8"
+
+services:
+  # ============================================================================
+  # 🗄️ SERVICIO: BASE DE DATOS (PostgreSQL + pgvector)
+  # ============================================================================
+  db:
+    image: ankane/pgvector:latest # Imagen oficial optimizada pre-compilada con la extensión pgvector
+    container_name: outfiter_db
+    restart: always
+    environment:
+      POSTGRES_DB: outfiter
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      # Inyectar los scripts SQL en la carpeta de inicialización del contenedor de PostgreSQL.
+      # Estos se ejecutarán automáticamente al iniciar la base de datos por primera vez en orden.
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/1_schema.sql
+      - ./db/seed.sql:/docker-entrypoint-initdb.d/2_seed.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d outfiter"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  # ============================================================================
+  # ⚡ SERVICIO: API CORE (FastAPI)
+  # ============================================================================
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: outfiter_api
+    restart: always
+    ports:
+      - "8000:8000"
+    environment:
+      - ENV=development
+      - DATABASE_URL=postgresql://postgres:postgres@db:5432/outfiter
+      - AWS_ACCESS_KEY_ID=mock_access_key
+      - AWS_SECRET_ACCESS_KEY=mock_secret_key
+      - AWS_REGION=us-east-1
+      - S3_BUCKET_NAME=outfiter-app-bucket
+    volumes:
+      # Montar volumen para persistir los archivos locales de Mock S3 en tu disco físico
+      - ./backend/static:/app/static
+    depends_on:
+      db:
+        condition: service_healthy # Asegura que la API no arranque hasta que la BD esté lista y saludable
+
+volumes:
+  postgres_data:
+    driver: local
